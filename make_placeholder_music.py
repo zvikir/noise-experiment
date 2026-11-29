@@ -1,7 +1,7 @@
 """
 Generates two PLACEHOLDER music files (stdlib only, no extra packages):
-  stimuli/happy.wav  - major mode (C major), fast tempo (140 BPM)
-  stimuli/scary.wav  - minor mode (A minor), slow tempo (55 BPM), low & dissonant
+  stimuli/placeholder/happy.wav  - major mode (C major), fast tempo (140 BPM)
+  stimuli/placeholder/scary.wav  - minor mode (A minor), slow tempo (55 BPM), low & dissonant
 
 These are only for testing the experiment. For the real study it is
 recommended to replace them with validated musical excerpts
@@ -15,7 +15,7 @@ import wave
 
 SR = 22050          # sample rate
 DURATION = 90.0     # seconds (longer than a 75 s block; the file also loops)
-OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stimuli")
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stimuli", "placeholder")
 
 
 def midi_to_hz(m):

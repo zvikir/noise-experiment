@@ -4,11 +4,11 @@ Music (happy / scary) x Breathing (meditative / regular) -- 2x2 within-subjects
 Serial-addition task inspired by PVSAT, self-paced.
 
 Fixed sequence (same for all participants):
-    1. Task block (~75 s) + scary music     (regular breathing)
-    2. Task block (~75 s) + happy music     (regular breathing)
+    1. Task block (60 s) + scary music     (regular breathing)
+    2. Task block (60 s) + happy music     (regular breathing)
     3. 40 s guided meditative breathing
-    4. Task block (~75 s) + scary music     (after meditative breathing)
-    5. Task block (~75 s) + happy music     (after meditative breathing)
+    4. Task block (60 s) + scary music     (after meditative breathing)
+    5. Task block (60 s) + happy music     (after meditative breathing)
 After each task block: (optional) short manipulation-check ratings.
 
 Output (folder data/):
@@ -17,7 +17,7 @@ Output (folder data/):
     all_participants_wide.csv - one row per participant (wide format, ready for RM-ANOVA)
 
 Run with PsychoPy Standalone (Coder -> Run) on Windows / Linux / macOS,
-or:  python experiment.py   (Windows: run_windows.bat, Linux: ./run.sh)
+or:  python experiment.py   (Windows: run_windows.bat, macOS: run_mac.command, Linux: ./run.sh)
 Press ESC at any time to quit (data collected so far is saved).
 """
 from psychopy import prefs
@@ -47,7 +47,7 @@ MUSIC_FILES = {
 }
 MUSIC_VOLUME = 0.8
 
-BLOCK_DURATION = 75.0            # s, task time per condition (4 x 75 s = 5 min)
+BLOCK_DURATION = 60.0            # s, task time per condition (4 x 60 s = 4 min)
 BREATHING_DURATION = 40.0        # s, meditative breathing between the two halves
 INHALE_S = 4.0                   # meditative breathing: inhale seconds
 EXHALE_S = 6.0                   # meditative breathing: exhale seconds (4+6 = 6 breaths/min)
