@@ -34,7 +34,9 @@ import math  # noqa: E402
 import os  # noqa: E402
 import random  # noqa: E402
 import statistics  # noqa: E402
+import textwrap  # noqa: E402
 from datetime import datetime  # noqa: E402
+from pyglet.window import key as pyglet_key  # noqa: E402
 
 # =============================================================================
 # CONFIGURATION  (change here)
@@ -62,6 +64,9 @@ N_PRACTICE = 10                  # practice items (with feedback, without music)
 PRACTICE_MIN_ACC = 70            # %, below this the participant is offered to repeat practice
 
 MANIPULATION_CHECK = True        # ratings (1-9) after each block
+SHOW_CONSENT = True              # informed-consent screen before the experiment starts
+CONSENT_FILE = os.path.join(HERE, 'consent_form.txt')
+RESEARCHER_CONTACT = ''          # optional: researcher name / email shown on consent form
 
 FULLSCREEN = True
 BG_COLOR = 'black'
@@ -91,16 +96,24 @@ if not dlg.OK or not str(info['participant']).strip():
 pid = str(info['participant']).strip()
 date_str = datetime.now().strftime('%Y-%m-%d_%H%M')
 DATA_DIR = os.path.join(HERE, 'data')
-os.makedirs(DATA_DIR, exist_ok=True)
 base = os.path.join(DATA_DIR, f'{pid}_{date_str}')
-logging.LogFile(base + '.log', level=logging.WARNING)
 
 TRIAL_FIELDS = ['participant', 'age', 'gender', 'phase', 'block_num', 'condition',
                 'music', 'breathing', 'trial', 'prev_number', 'number', 'correct_answer',
                 'response', 'correct', 'rt_ms', 'first_key_rt_ms', 'block_time_s']
-trial_file = open(base + '_trials.csv', 'w', newline='', encoding='utf-8-sig')
-trial_writer = csv.DictWriter(trial_file, fieldnames=TRIAL_FIELDS)
-trial_writer.writeheader()
+trial_file = None
+trial_writer = None
+
+
+def init_data_files():
+    """Open log and trial CSV files (called only after informed consent)."""
+    global trial_file, trial_writer
+    os.makedirs(DATA_DIR, exist_ok=True)
+    logging.LogFile(base + '.log', level=logging.WARNING)
+    trial_file = open(base + '_trials.csv', 'w', newline='', encoding='utf-8-sig')
+    trial_writer = csv.DictWriter(trial_file, fieldnames=TRIAL_FIELDS)
+    trial_writer.writeheader()
+
 
 ratings = {}          # condition code -> dict of ratings
 block_results = []    # summaries per block
@@ -114,10 +127,11 @@ win.mouseVisible = False
 kb = keyboard.Keyboard()
 
 
-def heb(text, pos=(0, 0), height=0.04, wrap=1.4, color=TEXT_COLOR):
+def heb(text, pos=(0, 0), height=0.04, wrap=1.4, color=TEXT_COLOR, align='center', bold=False):
     """Hebrew (RTL) text stimulus."""
     return visual.TextStim(win, text=text, pos=pos, height=height, wrapWidth=wrap,
-                           color=color, font=FONT, languageStyle='RTL', alignText='center')
+                           color=color, font=FONT, languageStyle='RTL', alignText=align,
+                           bold=bold)
 
 
 number_stim = visual.TextStim(win, text='', height=0.18, color=TEXT_COLOR, font=FONT, pos=(0, 0.08))
@@ -144,7 +158,8 @@ def save_and_quit():
     except Exception:
         pass
     write_summaries()
-    trial_file.close()
+    if trial_file is not None:
+        trial_file.close()
     win.close()
     core.quit()
 
@@ -420,8 +435,288 @@ def write_summaries():
 
 
 # =============================================================================
+# INFORMED CONSENT
+# =============================================================================
+def _wrap_rtl_lines(text, max_chars=74):
+    """Wrap logical Hebrew lines before PsychoPy applies BiDi (prevents reversed wrapping)."""
+    out = []
+    for line in text.splitlines():
+        if len(line) <= max_chars:
+            out.append(line)
+        else:
+            out.extend(textwrap.wrap(line, width=max_chars, break_long_words=False))
+    return '\n'.join(out)
+
+
+def load_consent_text():
+    """Load title, body, and declaration from CONSENT_FILE."""
+    with open(CONSENT_FILE, 'r', encoding='utf-8-sig') as f:
+        raw = f.read().strip()
+
+    if '\n---' in raw:
+        top_part, decl_part = raw.split('\n---', 1)
+        decl_text = _wrap_rtl_lines(decl_part.strip())
+    else:
+        top_part, decl_text = raw, ''
+
+    lines = [ln for ln in top_part.splitlines()]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    title_text = lines[0].strip() if lines else 'טופס הסכמה מדעת להשתתפות בניסוי'
+    body_raw = '\n'.join(lines[1:]).strip()
+    if RESEARCHER_CONTACT.strip():
+        body_raw += f'\n  פרטי קשר: {RESEARCHER_CONTACT.strip()}'
+    return title_text, _wrap_rtl_lines(body_raw), decl_text
+
+
+def save_signed_consent(name_val, sig_val, has_drawn_sig, date_val):
+    """Save signed consent separately from anonymous task data (data/consents/)."""
+    consents_dir = os.path.join(DATA_DIR, 'consents')
+    os.makedirs(consents_dir, exist_ok=True)
+    ts = datetime.now().strftime('%Y-%m-%d_%H%M%S')
+    img_name = f'consent_{ts}.png'
+    saved_img = ''
+    try:
+        frame = win.getMovieFrame(buffer='front')
+        frame.save(os.path.join(consents_dir, img_name))
+        win.movieFrames.clear()
+        saved_img = img_name
+    except Exception:
+        pass
+
+    csv_path = os.path.join(consents_dir, 'consents.csv')
+    is_new = not os.path.exists(csv_path)
+    with open(csv_path, 'a', newline='', encoding='utf-8-sig') as f:
+        w = csv.writer(f)
+        if is_new:
+            w.writerow(['timestamp', 'date', 'name', 'signature_text',
+                        'drawn_signature', 'screenshot'])
+        w.writerow([ts, date_val, name_val, sig_val,
+                    'yes' if has_drawn_sig else 'no', saved_img])
+
+
+def consent_screen():
+    """Interactive informed-consent form with Name, Signature (mouse/typed), and auto Date."""
+    title_text, body_text, decl_text = load_consent_text()
+
+    title = heb(title_text, pos=(0, 0.44), height=0.034, bold=True)
+    body = heb(body_text, pos=(-0.08, 0.17), height=0.0215, wrap=0.95, align='right')
+    decl = heb(decl_text, pos=(0, -0.115), height=0.022, wrap=1.35, color='#ffe082')
+
+    # Three fields in RTL order (right -> left): Name | Signature | Date
+    name_lbl = heb('שם מלא:', pos=(0.43, -0.185), height=0.021, color='lightgrey')
+    name_box = visual.Rect(win, width=0.36, height=0.072, pos=(0.43, -0.252),
+                           fillColor='#141414', lineColor='#4da3ff', lineWidth=2.5)
+    name_txt = heb('', pos=(0.43, -0.252), height=0.024, wrap=0.33)
+
+    sig_lbl = heb('חתימה (בעכבר או בהקלדה):', pos=(-0.02, -0.185), height=0.021, color='lightgrey')
+    sig_w, sig_h = 0.42, 0.082
+    sig_cx, sig_cy = -0.02, -0.252
+    sig_box = visual.Rect(win, width=sig_w, height=sig_h, pos=(sig_cx, sig_cy),
+                          fillColor='#141414', lineColor='grey', lineWidth=1.5)
+    sig_txt = heb('', pos=(sig_cx, sig_cy), height=0.024, wrap=0.39, color='#90caf9')
+    clear_btn = visual.Rect(win, width=0.085, height=0.032, pos=(-0.185, -0.315),
+                            fillColor='#2b2b2b', lineColor='grey', lineWidth=1)
+    clear_lbl = heb('נקה', pos=(-0.185, -0.315), height=0.018, color='lightgrey')
+
+    date_lbl = heb('תאריך:', pos=(-0.44, -0.185), height=0.021, color='lightgrey')
+    date_box = visual.Rect(win, width=0.28, height=0.072, pos=(-0.44, -0.252),
+                           fillColor='#141414', lineColor='grey', lineWidth=1.5)
+    date_txt = visual.TextStim(win, text='', pos=(-0.44, -0.252), height=0.024,
+                               color='white', font=FONT)
+
+    warn_stim = heb('', pos=(0, -0.355), height=0.021, wrap=1.35, color='tomato')
+
+    approve_btn = visual.Rect(win, width=0.38, height=0.06, pos=(0.20, -0.425),
+                              fillColor='#2e7d32', lineColor='#81c784', lineWidth=2)
+    approve_lbl = heb('אישור והמשך לניסוי (Enter)', pos=(0.20, -0.425), height=0.022, bold=True)
+
+    decline_btn = visual.Rect(win, width=0.34, height=0.06, pos=(-0.22, -0.425),
+                              fillColor='#3a3a3a', lineColor='#888888', lineWidth=1.5)
+    decline_lbl = heb('איני מסכימ/ה - יציאה (ESC)', pos=(-0.22, -0.425), height=0.021)
+
+    field_order = ['name', 'sig', 'date']
+    max_len = {'name': 32, 'sig': 32, 'date': 16}
+    fields = {
+        'name': '',
+        'sig': '',
+        'date': datetime.now().strftime('%d/%m/%Y'),
+    }
+    state = {'active': 'name', 'submit': False, 'warning': ''}
+    strokes = []          # list of vertex lists
+    stroke_stims = []     # matching ShapeStim objects
+    cur_stroke = []
+    drawing_sig = False
+    was_down = False
+
+    def on_text(ch):
+        if ch == '\t':
+            idx = field_order.index(state['active'])
+            state['active'] = field_order[(idx + 1) % len(field_order)]
+            return
+        if ch in ('\r', '\n'):
+            state['submit'] = True
+            return
+        act = state['active']
+        if ch.isprintable() and len(fields[act]) < max_len[act]:
+            fields[act] += ch
+            state['warning'] = ''
+
+    def on_text_motion(motion):
+        if motion in (pyglet_key.MOTION_BACKSPACE, pyglet_key.MOTION_DELETE):
+            act = state['active']
+            fields[act] = fields[act][:-1]
+
+    def draw_all(show_cursor=True):
+        blink = show_cursor and (cursor_clock.getTime() % 1.0 < 0.55)
+        for key_name, box in (('name', name_box), ('sig', sig_box), ('date', date_box)):
+            is_act = show_cursor and (state['active'] == key_name)
+            box.lineColor = '#4da3ff' if is_act else 'grey'
+            box.lineWidth = 2.5 if is_act else 1.5
+
+        cur_n = '|' if (blink and state['active'] == 'name') else ''
+        cur_s = '|' if (blink and state['active'] == 'sig' and not strokes) else ''
+        cur_d = '|' if (blink and state['active'] == 'date') else ''
+
+        name_txt.text = (fields['name'] + cur_n) if (fields['name'] or cur_n) else ''
+        sig_txt.text = (fields['sig'] + cur_s) if (fields['sig'] or cur_s) else ''
+        date_txt.text = fields['date'] + cur_d
+
+        title.draw()
+        body.draw()
+        if decl_text:
+            decl.draw()
+        name_lbl.draw()
+        name_box.draw()
+        name_txt.draw()
+
+        sig_lbl.draw()
+        sig_box.draw()
+        sig_txt.draw()
+        for st in stroke_stims:
+            st.draw()
+        clear_btn.draw()
+        clear_lbl.draw()
+
+        date_lbl.draw()
+        date_box.draw()
+        date_txt.draw()
+
+        if show_cursor and state['warning']:
+            warn_stim.text = state['warning']
+            warn_stim.draw()
+
+        approve_btn.draw()
+        approve_lbl.draw()
+        decline_btn.draw()
+        decline_lbl.draw()
+
+    win.mouseVisible = True
+    mouse = event.Mouse(win=win)
+    cursor_clock = core.Clock()
+    kb.clearEvents()
+    has_win_handle = hasattr(win, 'winHandle') and hasattr(win.winHandle, 'push_handlers')
+    if has_win_handle:
+        win.winHandle.push_handlers(on_text=on_text, on_text_motion=on_text_motion)
+
+    sig_xmin = sig_cx - sig_w / 2 + 0.008
+    sig_xmax = sig_cx + sig_w / 2 - 0.008
+    sig_ymin = sig_cy - sig_h / 2 + 0.008
+    sig_ymax = sig_cy + sig_h / 2 - 0.008
+
+    try:
+        while True:
+            draw_all(show_cursor=True)
+            win.flip()
+
+            # ---- mouse interaction ----
+            down = bool(mouse.getPressed()[0])
+            mx, my = mouse.getPos()
+            if down and not was_down:
+                if sig_box.contains((mx, my)):
+                    state['active'] = 'sig'
+                    state['warning'] = ''
+                    drawing_sig = True
+                    cur_stroke = [(mx, my)]
+                elif name_box.contains((mx, my)):
+                    state['active'] = 'name'
+                    state['warning'] = ''
+                elif date_box.contains((mx, my)):
+                    state['active'] = 'date'
+                    state['warning'] = ''
+                elif clear_btn.contains((mx, my)):
+                    strokes.clear()
+                    stroke_stims.clear()
+                    fields['sig'] = ''
+                    state['active'] = 'sig'
+                    state['warning'] = ''
+                elif approve_btn.contains((mx, my)):
+                    state['submit'] = True
+                elif decline_btn.contains((mx, my)):
+                    win.close()
+                    core.quit()
+            elif down and was_down and drawing_sig:
+                cx = max(sig_xmin, min(sig_xmax, mx))
+                cy = max(sig_ymin, min(sig_ymax, my))
+                lx, ly = cur_stroke[-1]
+                if math.hypot(cx - lx, cy - ly) > 0.003:
+                    cur_stroke.append((cx, cy))
+                    if len(cur_stroke) == 2:
+                        strokes.append(cur_stroke)
+                        stroke_stims.append(visual.ShapeStim(
+                            win, vertices=cur_stroke, closeShape=False,
+                            fillColor=None, lineColor='#90caf9', lineWidth=2.5))
+                    elif len(cur_stroke) > 2:
+                        stroke_stims[-1].vertices = cur_stroke
+            elif not down and was_down and drawing_sig:
+                drawing_sig = False
+                cur_stroke = []
+            was_down = down
+
+            # ---- keyboard Esc / Enter ----
+            for k in kb.getKeys(['escape'] + ENTER_KEYS, waitRelease=False):
+                if k.name == 'escape':
+                    win.close()
+                    core.quit()
+                if k.name in ENTER_KEYS:
+                    state['submit'] = True
+
+            if state['submit']:
+                state['submit'] = False
+                has_name = bool(fields['name'].strip())
+                has_sig = bool(fields['sig'].strip()) or bool(strokes)
+                has_date = bool(fields['date'].strip())
+                if has_name and not has_sig and state['active'] == 'name':
+                    state['active'] = 'sig'
+                    state['warning'] = 'נא להוסיף חתימה (בעכבר או בהקלדה) וללחוץ Enter לאישור'
+                elif not (has_name and has_sig and has_date):
+                    if not has_name:
+                        state['active'] = 'name'
+                    elif not has_sig:
+                        state['active'] = 'sig'
+                    else:
+                        state['active'] = 'date'
+                    state['warning'] = 'נא למלא שם מלא, חתימה ותאריך לפני המשך הניסוי'
+                else:
+                    draw_all(show_cursor=False)
+                    win.flip()
+                    save_signed_consent(fields['name'].strip(), fields['sig'].strip(),
+                                        bool(strokes), fields['date'].strip())
+                    return
+    finally:
+        if has_win_handle:
+            win.winHandle.remove_handlers(on_text=on_text, on_text_motion=on_text_motion)
+        win.mouseVisible = False
+        kb.clearEvents()
+
+
+# =============================================================================
 # EXPERIMENT FLOW
 # =============================================================================
+if SHOW_CONSENT:
+    consent_screen()
+init_data_files()
+
 show_text('ברוכים הבאים לניסוי!\n\n'
           'בניסוי זה תבצע/י מטלת חיבור של מספרים, בזמן שתשמע/י מוזיקה ברקע.\n'
           'באמצע הניסוי יהיה תרגיל נשימה קצר.\n\n'

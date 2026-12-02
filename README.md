@@ -4,6 +4,7 @@
 | קובץ | תיאור |
 |---|---|
 | `experiment.py` | הניסוי (PsychoPy Coder) |
+| `consent_form.txt` | נוסח טופס ההסכמה מדעת המוצג בתחילת הניסוי |
 | `run_windows.bat` / `setup_windows.bat` | הרצה והתקנה ב-Windows |
 | `run_mac.command` / `setup_mac.command` | הרצה והתקנה ב-macOS |
 | `run.sh` | הרצה בלינוקס |
@@ -42,6 +43,7 @@
 - ESC יוצא מהניסוי בכל שלב ושומר את מה שנאסף עד אז.
 
 ## מהלך הניסוי
+0. **טופס הסכמה מדעת** (`consent_form.txt`) עם מילוי **שם מלא**, **חתימה** (בציור בעכבר או בהקלדה) ו**תאריך** (ממולא אוטומטית). הטפסים החתומים נשמרים בנפרד מהנתונים האנונימיים ב-`data/consents/`, ויציאה ב-`ESC` מסיימת ללא שמירת נתונים.
 1. הוראות ודוגמה, ואז **תרגול** של 10 פריטים עם משוב, בלי מוזיקה. אם הדיוק נמוך מ-70% אפשר לחזור על התרגול.
 2. **רצף קבוע, זהה לכל הנבדקים:**
    1. מטלה (60 שניות) + מוזיקה מפחידה, עם נשימה רגילה (`SR`)
@@ -58,4 +60,4 @@
 - `all_participants_wide.csv`: שורה אחת לכל נבדק (`acc_HM, rt_HM, ...`), מוכן ל-ANOVA במדידות חוזרות (2×2) ב-JASP או SPSS.
 
 ## הגדרות (בראש `experiment.py`)
-`SEQUENCE` (סדר השלבים), `BLOCK_DURATION`, `BREATHING_DURATION`, `INHALE_S`/`EXHALE_S`, `NUMBER_DURATION`, `N_PRACTICE`, `MANIPULATION_CHECK`, `FULLSCREEN` ועוד.
+`SHOW_CONSENT`, `RESEARCHER_CONTACT`, `SEQUENCE` (סדר השלבים), `BLOCK_DURATION`, `BREATHING_DURATION`, `INHALE_S`/`EXHALE_S`, `NUMBER_DURATION`, `N_PRACTICE`, `MANIPULATION_CHECK`, `FULLSCREEN` ועוד.
